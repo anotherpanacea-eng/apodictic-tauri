@@ -1,14 +1,14 @@
 {
   "repo": "anotherpanacea-eng/APODICTIC-Gemini",
-  "tag": "v0.4.3",
-  "commit": "8bd9e3b5b22147629c51a166b422cdbd59260699",
-  "web_version": "0.4.3",
-  "plugin_version": "2.16.0",
-  "payload_asset": "desktop-payload-0.4.3.tar.gz",
+  "tag": "v0.4.4",
+  "commit": "65d6440d3906c198974fa5b74afe4b3255a659ba",
+  "web_version": "0.4.4",
+  "plugin_version": "2.17.0",
+  "payload_asset": "desktop-payload-0.4.4.tar.gz",
   "tree_hash_schema": "apodictic-tree-sha256-v2",
-  "dist_sha256": "fc838a2bf55af073078ae23e0c9a696e4b9660a2904ef1ad89caed1d737a1377",
-  "plugin_sha256": "723e0853348eaa118df3a3695770e05cd6e004edbe807483b9dd00ec4438bfcd",
-  "server_sha256": "a1926f6cce409d61ef2188d7aaa702c330bbf1c2d4ed34603000300e99b7d731",
+  "dist_sha256": "d95efbf1de096ead4d6ac5190bfb0e8435a0112632dd996d84d6d3c258804e78",
+  "plugin_sha256": "ed825d9168cf4389069b6d9ebcf9b488de44bd5f3d8d156ed170c96953ccd149",
+  "server_sha256": "7d2b4450c7a5f3d7922c9b2e917272a23b922f6f36a08923e099cde99957d66a",
   "sidecars": [
     {
       "target": "aarch64-apple-darwin",
@@ -24,5 +24,5 @@
     }
   ],
   "status": "pinned",
-  "source": "https://github.com/anotherpanacea-eng/APODICTIC-Gemini/releases/tag/v0.4.3"
+  "source": "https://github.com/anotherpanacea-eng/APODICTIC-Gemini/releases/tag/v0.4.4"
 }
