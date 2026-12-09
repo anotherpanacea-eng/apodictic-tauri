@@ -57,40 +57,41 @@ Voiceprint needs the reverse: per-token log-probabilities over the user's own te
 
 ## 4. The connection (route A)
 
-**Endpoint records are created only in Settings.** An analysis request selects a saved endpoint by `endpoint_id`; it never carries a URL. Fields: `endpoint_id` (random), `revision` (increments on any change to URL, key or model), `label`, `base_url` (canonical form, below), `model_id`, `scope`, `context_tokens` and its source, the key's vault entry, `created_utc`, and the last test result. None exists by default. If the selected endpoint is missing or deleted, the request fails with `endpoint_missing`; it never falls through to a session or registry default provider.
+**Endpoint records are created only in Settings.** An analysis request selects a saved endpoint by `endpoint_id`; it never carries a URL. Fields: `endpoint_id` (random), `revision` (increments on any change to URL, key, model or LAN flag), `label`, `base_url` (canonical form, below), `model_id`, `scope`, `lan` (the writer's explicit statement that this endpoint is on their private network), `context_tokens` (declared by the writer), the key's vault entry, `created_utc`, and the last test result. None exists by default. If the selected endpoint is missing or deleted, the request fails with `endpoint_missing`; it never falls through to a session or registry default provider.
 
 **URL rules**, applied when saving and again for every connection:
 - Scheme `https`, or `http` only for loopback. No userinfo, query string or fragment. The base URL is stored canonically: lower-case scheme and host, explicit port, path ending `/v1`.
 - **Loopback** means a numeric loopback address: `127.0.0.1` or `::1`. A typed `localhost` is stored as `127.0.0.1`. No DNS lookup decides loopback.
-- **Remote** is everything else, LAN addresses included. A remote host name is resolved at connection time, and the connection goes to the address that was checked (pinned for that request). Link-local addresses (including `169.254.169.254` metadata), multicast, unspecified and other special-purpose ranges are refused; explicitly configured private LAN addresses over https are allowed.
+- **Remote** is everything else, LAN addresses included. A remote host name is resolved at connection time; the address is classified (IPv4-mapped IPv6 normalized to IPv4 first); and the connection dials that checked address while verifying TLS against the configured host name. Tests check the actual peer address.
+- **Refused destinations:** link-local (including `169.254.169.254` metadata), multicast, unspecified and other special-purpose ranges, always. Private ranges (and loopback reached through a host name) are allowed only when the endpoint has `lan` set; a public-looking host name that resolves to a private address without it fails as `address_refused`.
 - **No redirects at all**, for probes and generation. A redirect is reported as `unexpected_redirect`.
-- Proxy environment variables do not apply to loopback.
+- **No proxies in v1.** Every connection is direct; proxy environment variables are ignored for this provider, so the checked address is the one dialed.
 
-**Provider.** `openai_compatible` joins the `ProviderId` union with its own small transport. It shares nothing with `OpenAIProvider`'s fall-through logic. It speaks `GET /v1/models` and streamed `POST /v1/chat/completions`, plus the optional llama.cpp probes below. `listModels` returns every id the server lists.
+**Provider.** `openai_compatible` joins the `ProviderId` union with its own small transport. It shares nothing with `OpenAIProvider`'s fall-through logic. It speaks only `GET /v1/models` and streamed `POST /v1/chat/completions`. `listModels` returns every id the server lists.
 
-**Streaming contract.** The response must be `text/event-stream` with `data:` lines carrying `choices[0].delta`, ending with `data: [DONE]`. Success requires the terminal event. A non-SSE 200, a malformed event, or end of stream before `[DONE]` fails visibly as `stream_incomplete` or `bad_response`; partial text is shown as partial and is not handed to the validators as a result.
+**Streaming contract.** The response must be `text/event-stream` with `data:` lines carrying `choices[0].delta`, ending with `data: [DONE]`. Success requires the terminal event, a final `finish_reason` of `stop`, and non-empty visible text. A non-SSE 200 or a malformed event fails as `bad_response`; end of stream before `[DONE]` as `stream_incomplete`; `finish_reason: length` as `output_truncated`; no visible text as `empty_output`. In every failure, partial text is shown as partial and is not handed to the validators as a result.
 
 **Authentication.** A bearer key in the existing vault, looked up through the endpoint record only. No provider-default lookup and no caller-supplied credential id on this path. A key is bound to the endpoint's canonical base URL: changing the URL clears the association and asks for the key again, so a key is never sent to a host the writer did not enter it for. Keys are optional for loopback and required for remote. llama.cpp takes one with `--api-key` or `--api-key-file`; RunPod serverless uses the RunPod API key. A RunPod pod's proxy URL is public ("Your service becomes publicly accessible"), so the pod's server must itself check the key; the settings page says so, since a successful request proves only that the request succeeded. Error messages show a category and status, never the upstream body or the key.
 
-**Timeouts** (defaults, editable per endpoint; all through `AbortController`, mapped to visible categories):
-- response headers: 30 s loopback, 90 s remote (`timeout_headers`);
-- gap between stream events: 90 s (`timeout_stream`);
+**Timeouts** (fixed in v1, not editable; all through `AbortController`, each mapped to one visible category):
+- response headers: 30 s loopback, 110 s remote (`timeout_headers`). The remote value sits just above RunPod's 100-second proxy limit, so on a pod proxy the proxy's HTTP 524 arrives first and is reported as `upstream_timeout`;
+- gap between stream events: 110 s (`timeout_stream`);
 - whole request: 20 minutes (`timeout_total`);
-- the writer's Cancel aborts the request (`cancelled`).
-- The sidecar's limits sit below the UI's 240 s chunk timeout so the sidecar's category reaches the writer first.
-- **RunPod pod proxy:** Cloudflare closes a connection that has not responded within 100 seconds (HTTP 524, mapped to `upstream_timeout`). Streaming helps only once tokens flow; a long manuscript's prompt processing can exceed 100 s before the first token. The settings page marks pod-proxy endpoints as "long inputs may time out" and recommends RunPod serverless or a pod with its own TLS port for long passes.
+- all of these sit below the UI's 240 s chunk timeout, so the sidecar's category reaches the writer before the UI's generic one;
+- the writer's Cancel, or the UI disconnecting, aborts the outbound request (`cancelled`). Today the HTTP route only sets a flag on disconnect (`server/routes/analyze.ts` about line 68); M1 propagates it to the outbound fetch.
+- **RunPod is provisional.** Cloudflare closes a pod-proxy connection that has not responded within 100 seconds, and a long manuscript's prompt processing can exceed that before the first token. RunPod serverless can cold-start for longer than the header deadline. Until the M3 demonstration shows otherwise, Settings marks RunPod endpoints "long inputs and cold starts may time out".
 
 **Retries.** One attempt per send in v1. After a failure the writer sees the category and a Retry button, which is a new send (and, for remote endpoints, a new confirmation).
 
 ## 5. Capability checks
 
-Run only when the writer clicks **Save and test** or **Test connection**, after the destination is shown. Results are stored on the endpoint record and shown on demand. All probes use invented text.
+Run only on an explicit Settings action, after the destination (the full canonical URL) is shown. Results are stored on the endpoint record and shown on demand. All probes use invented text.
 
-1. `GET /v1/models` with the key. Fails visibly on 401/403 (`auth_failed`), on no models, or when `model_id` is not listed (`model_missing`).
-2. If the server answers `GET /health` and `GET /props` (llama.cpp does; `/health` is public and returns 503 while loading), read its context size. Otherwise the writer declares the context length. Either way it is stored as declared configuration, labeled with its source.
-3. One streamed `POST /v1/chat/completions` in the production request shape: system "Reply with the word ready.", user "Is the lamp lit in the lighthouse of Varn?", with an output budget large enough for models that reason before answering (proposed 256 tokens). It passes when the stream ends with `[DONE]` and contains any visible text.
+1. **List models.** The writer enters the URL and key and clicks **Fetch models**: `GET /v1/models`. Fails visibly on 401/403 (`auth_failed`) or an empty list. The writer picks a model from the list.
+2. **Declare context.** The writer enters the context length their server is configured for (llama.cpp's `--ctx-size`, for example). v1 does not probe for it.
+3. **Test.** **Save and test** sends one streamed `POST /v1/chat/completions` in the production request shape: system "Reply with the word ready.", user "Is the lamp lit in the lighthouse of Varn?", output budget 256 tokens. It passes under the streaming contract above. If the budget runs out with no visible text, the result is `probe_budget_exhausted`, with a note that reasoning models may need a larger output reservation; the writer can still save the endpoint.
 
-**Before each send**, the engine estimates the request's tokens (an advisory estimate), adds the pass's output reservation and a margin for the chat template, and refuses with `context_exceeded` if that passes `context_tokens`. It never truncates manuscript text to fit.
+**Before each send**, the engine estimates the request's tokens (a bounded, advisory estimate), adds the pass's output reservation and a margin for the chat template, and refuses with `context_exceeded` if that passes the declared `context_tokens`. It never truncates manuscript text to fit. A server-side context error still arrives as `server_error`.
 
 ## 6. Data destinations and consent
 
@@ -99,15 +100,15 @@ Run only when the writer clicks **Save and test** or **Test connection**, after 
 **Where it can end up:** the server the writer runs, its logs, and for hosted routes the host's infrastructure (RunPod's API carries serverless request bodies; the pod proxy runs through Cloudflare). APODICTIC cannot see or delete remote copies, and says so.
 
 **Consent, v1:**
-- **Setting up a remote endpoint:** before the first key-bearing probe, Settings shows the host, the scope, what will be sent on each analysis, what APODICTIC cannot control, and that no other destination will be tried.
-- **Every send to a remote endpoint is confirmed.** The engine prepares the request, holds it in memory as a pending send, and returns a summary (endpoint label, host, model, word count). The shell shows it; the writer confirms or cancels. Confirmation releases exactly that pending send. The check sits in one place in the engine, immediately before egress, so the HTTP route and the MCP tools both pass through it. A pending send expires when confirmed, cancelled, or after 10 minutes, and any change to the payload, endpoint revision or model makes a new pending send. No standing consent in v1.
+- **Setting up a remote endpoint:** before the first key-bearing request, Settings shows the full canonical URL, the scope, what will be sent on each analysis, what APODICTIC cannot control, and that no other destination will be tried.
+- **Every send to a remote endpoint is confirmed.** The desktop sidecar prepares the request, freezes it in memory as a pending send, and returns a summary: endpoint label, full canonical URL (host, port and path; RunPod serverless endpoints share one host), model and word count. The shell shows it; the writer confirms or cancels. Confirmation atomically consumes that one pending send, bound to the frozen request and the endpoint's current revision; a second use, a changed payload, or a changed endpoint revision or model is refused. A pending send expires when confirmed, cancelled, or after 10 minutes. The check sits immediately before egress in the transport. No standing consent in v1.
 - **Loopback endpoints:** no confirmation; the status line names the endpoint.
-- **MCP callers** cannot confirm; a remote send from MCP waits for the writer's confirmation in the app or fails with `consent_missing`.
+- **Where the provider exists at all.** In v1 the `openai_compatible` provider is registered only in the desktop sidecar (`APODICTIC_RUNTIME_MODE=local`, launched by this shell). The MCP server is a separate process with its own registry and no access to the sidecar's pending sends, so it refuses this provider with `consent_missing`. Any analysis call naming this provider is refused at the engine boundary unless the pending-send check is present (so M1 cannot be used to send text before M2).
 - Today's hosted providers and the vendor-network CLI providers are outside this card. The same pre-egress check is the natural place to cover them later, and the "local" label on `codex_cli`, `claude_cli` and `antigravity_cli` deserves a separate card.
 
 ## 7. Failures, visibly, without fallback
 
-Every failure stops the pass and shows one category with the endpoint label and host: `endpoint_missing`, `unreachable`, `tls_error`, `address_refused`, `unexpected_redirect`, `auth_failed`, `model_missing`, `context_exceeded`, `timeout_headers`, `timeout_stream`, `timeout_total`, `upstream_timeout`, `server_error` (with status), `bad_response`, `stream_incomplete`, `consent_missing`, `cancelled`. The pass is not re-run on `local_llama`, a hosted provider, another endpoint or another model, and the endpoint is not retried automatically.
+Every failure stops the pass and shows one category with the endpoint label and host: `endpoint_missing`, `unreachable`, `tls_error`, `address_refused`, `unexpected_redirect`, `auth_failed`, `model_missing`, `context_exceeded`, `timeout_headers`, `timeout_stream`, `timeout_total`, `upstream_timeout`, `server_error` (with status), `bad_response`, `stream_incomplete`, `output_truncated`, `empty_output`, `consent_missing`, `cancelled`. The pass is not re-run on `local_llama`, a hosted provider, another endpoint or another model, and the endpoint is not retried automatically.
 
 **Local and offline stay intact.** With no endpoint configured, the app makes no new network call: no probes, no discovery, no LAN scanning. `local_llama` and its fixed-model route are unchanged. The `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` overrides stay for developers; their documentation should say plainly that they send the saved OpenAI or Anthropic key to the named host (decision 5).
 
@@ -128,13 +129,13 @@ This section appears in both VP-COLAB-1 and AP-REMOTE-1. The two products have d
 | M | Scope | Repo |
 |---|---|---|
 | M0 | This spec, reviewed | apodictic-tauri |
-| M1 | `openai_compatible` transport, endpoint records, URL and address rules, streaming contract, capability checks, timeouts, failure categories; tests against a fake in-process server with invented text. Not selectable for analysis until M2 lands. | APODICTIC-Gemini |
+| M1 | `openai_compatible` transport, endpoint records, URL and address rules, streaming contract, Settings checks, timeouts and cancellation, failure categories; tests against a fake in-process server with invented text. The engine refuses analysis with this provider until M2's check is present. | APODICTIC-Gemini |
 | M2 | The pending-send confirmation in the engine and the shell's dialog; then the provider becomes selectable. M1 and M2 ship together to writers. | APODICTIC-Gemini + apodictic-tauri |
 | M3 | Demonstration: llama.cpp `llama-server` on loopback, then on a second machine over https with `--api-key`, running one pass on invented text. RunPod only with the owner's spend go. | Both |
 
 **Demonstration and probe text are invented**, for example a two-page story about a lighthouse keeper on an invented island who finds a letter in an unfamiliar hand. No manuscript, no owner prose, no corpus text, no public-domain excerpts.
 
-**M1 and M2 test contract (proposed):** a remote `http` URL, userinfo, a query string and a link-local address are refused; `localhost` is stored as `127.0.0.1`; any redirect fails as `unexpected_redirect`; a remote endpoint without a key is refused; editing the URL detaches the key; `listModels` returns non-OpenAI ids; a 401 maps to `auth_failed`; an over-context request is refused before any network call; a stream ending without `[DONE]` fails as `stream_incomplete`; a stalled stream fails as `timeout_stream`; a failure never calls another provider or retries (spy on the registry and the transport); a remote send without confirmation never reaches the fake server, through HTTP or MCP; a changed payload after confirmation is refused; with no endpoint configured, starting the server makes no outbound request.
+**M1 and M2 test contract (proposed):** a remote `http` URL, userinfo, a query string and a link-local address are refused; `localhost` is stored as `127.0.0.1`; a host name resolving to a private address is refused without `lan` and allowed with it; IPv4-mapped IPv6 is classified as IPv4; proxy variables are ignored; the fake server sees the expected peer address; any redirect fails as `unexpected_redirect`; a remote endpoint without a key is refused; editing the URL detaches the key; `listModels` returns non-OpenAI ids; a 401 maps to `auth_failed`; an over-context request is refused before any network call; a stream ending without `[DONE]` fails as `stream_incomplete`; `finish_reason: length` fails as `output_truncated`; a client disconnect aborts the outbound request; a stalled stream fails as `timeout_stream`; a failure never calls another provider or retries (spy on the registry and the transport); a remote send without confirmation never reaches the fake server; the MCP server refuses the provider; a confirmation used twice, or after the payload or endpoint revision changed, is refused; with no endpoint configured, starting the server makes no outbound request.
 
 ## Decisions for the owner
 
