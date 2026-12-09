@@ -77,7 +77,7 @@ Voiceprint needs the reverse: per-token log-probabilities over the user's own te
 - response headers: 30 s loopback, 110 s remote (`timeout_headers`). The remote value sits just above RunPod's 100-second proxy limit, so on a pod proxy the proxy's HTTP 524 arrives first and is reported as `upstream_timeout`;
 - gap between stream events: 110 s (`timeout_stream`);
 - whole request: 20 minutes (`timeout_total`);
-- all of these sit below the UI's 240 s chunk timeout, so the sidecar's category reaches the writer before the UI's generic one;
+- the UI's 240 s timer measures inactivity, not total time. The two inactivity deadlines above (110 s) fire before it, so for a stalled connection the sidecar's category reaches the writer first. The 20-minute total cap is a different kind of limit: a stream that keeps sending tokens never trips the UI timer and ends at 20 minutes with `timeout_total`;
 - the writer's Cancel, or the UI disconnecting, aborts the outbound request (`cancelled`). Today the HTTP route only sets a flag on disconnect (`server/routes/analyze.ts` about line 68); M1 propagates it to the outbound fetch.
 - **RunPod is provisional.** Cloudflare closes a pod-proxy connection that has not responded within 100 seconds, and a long manuscript's prompt processing can exceed that before the first token. RunPod serverless can cold-start for longer than the header deadline. Until the M3 demonstration shows otherwise, Settings marks RunPod endpoints "long inputs and cold starts may time out".
 
