@@ -100,7 +100,7 @@ desktop payload published by Gemini and vendored by the Tauri repo.**
                                         • OS keychain (credential DEK)
                                         • sidecar lifecycle + health gate
                                         • local file / project access
-                                        • privacy / per-send consent gate
+                                        • per-send consent gate (planned)
                                         • signed updater
                                         vendors Gemini's built payload.
 ```
@@ -304,9 +304,14 @@ snapshot establishes no new distribution or installation pass.
   extraction byte-for-byte (these are the local-credential security guarantees). Re-verify on first build.
 - The Tauri capability allowlist (`src-tauri/capabilities/default.json`) is the permission boundary — review
   it on extraction; keep it minimal.
-- The privacy/consent gate (manuscript text only leaves the machine on explicit per-send action) is a
-  **product** guarantee enforced at the model-API boundary in the engine, surfaced in the Tauri UI. Local
-  storage + local project state are owned by the shell.
+- **The per-send consent gate is planned, not built.** The design (manuscript text leaves the machine only
+  on an explicit per-send action, enforced at the model-API boundary in the engine and surfaced in the
+  Tauri UI) is AP-REMOTE-1 section 6 ([`remote-model-server-spec.md`](remote-model-server-spec.md)). No
+  code asks before a send today. What protects text now: the writer picks the provider, and running a
+  pass sends the manuscript to that provider; only `local_llama` keeps it on the machine (the Codex,
+  Claude and Antigravity CLIs run here but send text to their vendors). The webview can reach only the
+  sidecar (capability allowlist and CSP), and the sidecar's local mode admits one local user behind a
+  Host allowlist and CSRF checks. Local storage + local project state are owned by the shell.
 
 ---
 
