@@ -2,7 +2,7 @@
 
 > One opt-in connection from APODICTIC's engine to an OpenAI-compatible inference endpoint the writer runs (llama.cpp on their own box, a RunPod pod or serverless endpoint), with capability checks, visible failures, and consent before manuscript text leaves the machine. Colab is assessed as a possible notebook route.
 
-- **Status:** Draft, design only. Fleet card AP-REMOTE-1 (stage: idea).
+- **Status:** Design accepted 2026-12-09 (owner took all six recommendations in "Decisions for the owner"); nothing built. Fleet card AP-REMOTE-1.
 - **Authority:**
   - **Owner, 2026-12-09:** "Inventory what already works, then design a generic connection to user-controlled llama.cpp or RunPod, with Colab as a possible notebook route."
   - **The card:** keep ordinary local and offline use intact; investigate one shared connection path before provider-specific integrations; keep APODICTIC's generation needs separate from Voiceprint's token-scoring needs; use invented text for any demonstration.
