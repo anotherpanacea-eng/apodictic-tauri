@@ -33,12 +33,18 @@ struct SidecarHealth {
     bind_scope: Option<String>,
 }
 
+/// The startup error page. Every size, margin and colour is inline because this page loads the web
+/// app's stylesheet, whose reset would otherwise flatten the heading to body text.
+const STARTUP_ERROR_HTML: &str = r##"<main role="alert" style="box-sizing:border-box;min-height:100vh;padding:48px 24px;background:#EDE5D0;color:#33311E;font:16px/1.6 'Segoe UI',system-ui,sans-serif"><div style="box-sizing:border-box;max-width:640px;margin:0 auto;padding:32px;background:#F4EDDA;border:1px solid #D1C8AC;border-left:6px solid #B91C1C;border-radius:12px"><h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;font-weight:600">APODICTIC couldn&rsquo;t start</h1><p style="margin:0 0 24px">Close this window and open APODICTIC again. If you see this page again, include the details below when you report the problem.</p><h2 style="margin:0 0 6px;font-size:14px;font-weight:600">Details</h2><p id="startup-error-detail" style="margin:0;padding:12px 16px;background:#EDE5D0;border-radius:8px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text"></p></div></main>"##;
+
 /// Script that replaces the page with the startup error. The message is JSON-encoded and set as
 /// text, so quotes or markup in an OS error can neither break the script nor inject HTML.
 fn startup_error_script(message: &str) -> String {
-    let message = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_string());
+    let encode = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string());
     format!(
-        "document.body.innerHTML = '<div style=\"padding:40px;font-family:sans-serif;color:white;background:#b91c1c;min-height:100vh;\"><h2>Startup Error</h2><p></p></div>'; document.querySelector('p').textContent = {message};"
+        "document.body.innerHTML = {}; document.getElementById('startup-error-detail').textContent = {};",
+        encode(STARTUP_ERROR_HTML),
+        encode(message)
     )
 }
 
